@@ -16,12 +16,32 @@ function home(){
  add('h2','Mock C');add('p','30 questions · 90 minutes suggested · 1 mark each','minor');
  add('p','Choose your answer, then tap Check final answer to lock it and see why it is correct or incorrect. Use your own timer for a timed attempt.');
  if(count)add('p',count+' of 30 answers checked in this browser.');
- panel.append(button(state.done?'View my results':count||Object.keys(state.drafts).length?'Resume Mock C':'Start Mock C',()=>{view=1;render()},'primary'));
+ panel.append(button(state.done && state.retry && !state.retry.done?'Resume missed questions':state.done?'View my results':count||Object.keys(state.drafts).length?'Resume Mock C':'Start Mock C',()=>{view=state.retry && !state.retry.done ? 2 : 1;render()},'primary'));
 }
 function opts(q){return q[2]==='TF'?['True','False']:q[2]}function isRight(q,a){return q[2]==='N'?Number(a)===q[3]:a===q[3]}function fmt(q,a){return q[2]==='N'?String(a):opts(q)[a]}
-function quiz(){let b=bank[0],s=data[0],i=s.pos,q=b[i],count=Object.keys(s.answers).length;add('h2',s.done?'Mock C results':'Mock C');let p=add('progress');p.max=b.length;p.value=count;p.setAttribute('aria-label','Final answers checked');
-if(s.done){review(b,s);let reset=button('Start a fresh attempt',()=>{if(confirm('Clear this local mock’s saved answers?')){data[view-1]=fresh();save();render()}});panel.append(reset);return}
-let nav=add('div',undefined,'jump');nav.append(el('span',count+' of '+b.length+' checked','minor'));let sel=el('select');sel.setAttribute('aria-label','Jump to question');b.forEach((v,j)=>{let o=el('option','Question '+(j+1)+(j in s.answers?' · locked':''));o.value=j;sel.append(o)});sel.value=i;sel.onchange=()=>{go(Number(sel.value))};nav.append(sel);
+function missedIds(state,ids){
+ return ids.filter(id=>!isRight(bank[0][id],state.answers[id]));
+}
+function startRetry(ids){
+ data[0].retry={...fresh(),ids,pos:ids[0]};
+ view=2;save();render();panel.scrollIntoView();
+}
+function quiz(){
+ const b=bank[0],original=data[0],retry=view===2,s=retry?original.retry:original;
+ const ids=retry?s.ids:b.map((_,id)=>id),i=s.pos,index=ids.indexOf(i),q=b[i],count=Object.keys(s.answers).length;
+ add('h2',retry?(s.done?'Retry results':'Missed questions'):(s.done?'Mock C results':'Mock C'));
+ let p=add('progress');p.max=ids.length;p.value=count;p.setAttribute('aria-label','Final answers checked');
+ if(retry)panel.append(button('Back to original results',()=>{view=1;render();panel.scrollIntoView()}));
+if(s.done){
+ const misses=missedIds(s,ids);
+ const canResume=!retry && original.retry && !original.retry.done;
+ if(canResume)panel.append(button('Resume missed questions',()=>{view=2;render();panel.scrollIntoView()},'primary'));
+ else if(misses.length)panel.append(button('Redo missed questions ('+misses.length+')',()=>startRetry(misses),'primary'));
+ review(b,s);
+ if(!retry)panel.append(button('Start a fresh attempt',()=>{if(confirm('Clear this local mock’s saved answers?')){data[0]=fresh();save();render()}}));
+ return;
+}
+let nav=add('div',undefined,'jump');nav.append(el('span',count+' of '+ids.length+' checked','minor'));let sel=el('select');sel.setAttribute('aria-label','Jump to question');ids.forEach(j=>{let o=el('option','Question '+(j+1)+(j in s.answers?' · locked':''));o.value=j;sel.append(o)});sel.value=i;sel.onchange=()=>{go(Number(sel.value))};nav.append(sel);
 let box=add('article');box.append(el('p','Question '+(i+1)+' · '+(q[2]==='N'?'Enter a number':q[2]==='TF'?'True or false':'Multiple choice'),'minor'),el('h3',q[1]));if(q[5])box.append(el('pre',q[5]));let locked=i in s.answers;let val=locked?s.answers[i]:s.drafts[i];let lock=button('Check final answer',()=>{if(val===undefined||val==='')return;s.answers[i]=val;save();render();panel.querySelector('.result').focus()},'primary');lock.disabled=locked||val===undefined||val==='';
 function draft(v){val=v;s.drafts[i]=v;save();lock.disabled=v===''||v===undefined}
 if(q[2]==='N'){let l=el('label','Your answer '),x=el('input');x.type='number';x.step='any';x.value=val??'';x.disabled=locked;x.oninput=()=>draft(x.value);l.append(x);box.append(l)}else{opts(q).forEach((t,j)=>{let l=el('label',undefined,'opt'),x=el('input');x.type='radio';x.name='choice';x.checked=val===j;x.disabled=locked;x.onchange=()=>draft(j);l.append(x,document.createTextNode(' '+t));box.append(l)})}
@@ -34,11 +54,11 @@ if(locked){
 }
 function go(j){s.pos=j;save();render();panel.scrollIntoView();const title=panel.querySelector('article h3');if(title){title.tabIndex=-1;title.focus({preventScroll:true})}}
 let bar=el('footer');if(!locked)bar.append(lock);
-if(i>0)bar.append(button('Previous',()=>go(i-1)));
-if(i<b.length-1)bar.append(button(locked?'Next question':'Skip for now',()=>go(i+1),locked?'primary':''));
-else if(count<b.length && locked)bar.append(button('Next unanswered',()=>go(b.findIndex((_,j)=>!(j in s.answers))),'primary'));
+if(index>0)bar.append(button('Previous',()=>go(ids[index-1])));
+if(index<ids.length-1)bar.append(button(locked?'Next question':'Skip for now',()=>go(ids[index+1]),locked?'primary':''));
+else if(count<ids.length && locked)bar.append(button('Next unanswered',()=>go(ids.find(j=>!(j in s.answers))),'primary'));
 box.append(bar);
-if(count===30)panel.append(button('Finish mock and see grade',()=>{s.done=true;save();render()},'primary'));}
+if(count===ids.length)panel.append(button(retry?'Finish retry and see results':'Finish mock and see grade',()=>{s.done=true;save();render();panel.scrollIntoView()},'primary'));}
 function review(b,s,host=panel){let ids=Object.keys(s.answers).map(Number).sort((a,b)=>a-b);let good=ids.filter(i=>isRight(b[i],s.answers[i]));host.append(el('h3',good.length+' / '+ids.length+' correct · '+Math.round(100*good.length/ids.length)+'%'));let misses=ids.filter(i=>!good.includes(i));host.append(el('p',misses.length?'Revisit: '+[...new Set(misses.map(i=>b[i][0]))].join(', '):'All locked answers correct. Revisit any guesses you marked in your notebook.'));ids.forEach(i=>{let q=b[i],d=el('details');d.append(el('summary','Q'+(i+1)+' · '+q[0]+' · '+(good.includes(i)?'Correct':'Review')),el('p',q[1]));if(q[5])d.append(el('pre',q[5]));d.append(el('p','Your answer: '+fmt(q,s.answers[i])+' · Correct answer: '+fmt(q,q[3])),el('p',q[4]));if(s.notes?.[i])d.append(el('p','Your reasoning: '+s.notes[i]));host.append(d)})}
 render();
 </script></main></html>
